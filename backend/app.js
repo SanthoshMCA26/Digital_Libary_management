@@ -31,15 +31,11 @@ app.use(
 
 app.use(
   cors({
-    origin(origin, callback) {
-      if (!origin || env.corsOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      return callback(new Error("CORS origin not allowed"));
-    },
+    origin: true,
     credentials: true,
   })
 );
+
 
 if (env.nodeEnv !== "test") {
   app.use(morgan("dev"));
