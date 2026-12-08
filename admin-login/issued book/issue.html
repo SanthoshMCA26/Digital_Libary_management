@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="/env.js"></script>
+  <script src="../../js/config.js"></script>
+  <script src="../../js/api.js"></script>
   <script src="../../auth-guard.js"></script>
   <title>Issued Book</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -27,7 +30,7 @@
     }
   </style>
 </head>
-<body class=" bg-warning bg-opacity-10">
+<body class="bg-warning bg-opacity-10">
   <!-- Navbar -->
   <nav class="navbar navbar-expand-lg navbar-dark bg-dark px-3 fixed-top">
     <a class="navbar-brand fw-bold" href="#"><i class="fa-solid fa-book-open"></i> Digital Library</a>
@@ -41,17 +44,15 @@
         <li class="nav-item"><a class="nav-link" href="../member page/member.html">Students &amp; Staff</a></li>
         <li class="nav-item"><a class="nav-link active" href="../issued book/issue.html">Issue Book</a></li>
         <li class="nav-item"><a class="nav-link" href="../return Book/returnBook.html">Return Book</a></li>
-        <li class="nav-item"><a class="nav-link " href="../report page/Report.html">Reports</a></li>
+        <li class="nav-item"><a class="nav-link" href="../report page/Report.html">Reports</a></li>
         <li class="nav-item"><a class="nav-link" href="../about/about.html">About</a></li>
         <li class="nav-item"><a class="nav-link" href="../../Login/login.html" id="logoutBtn">Logout</a></li>
       </ul>
     </div>
   </nav>
 
-  <!-- Sidebar + Main Content -->
   <div class="container-fluid mt-4 pt-3">
     <div class="row">
-      <!-- Main Content -->
       <main class="col-12 p-4">
         <header class="d-flex justify-content-between align-items-center flex-wrap gap-3">
           <h2>Issued Book Details</h2>
@@ -85,6 +86,7 @@
             <tbody id="issuedTable"></tbody>
           </table>
         </div>
+        <div id="issuesPagination"></div>
 
         <div class="modal fade" id="issuedBookModal" tabindex="-1" aria-labelledby="issuedBookModalTitle" aria-hidden="true">
           <div class="modal-dialog modal-lg modal-dialog-centered">
@@ -109,7 +111,7 @@
                     </div>
                     <div class="col-md-4">
                       <label for="memberId" class="form-label">Borrower ID</label>
-                      <input type="text" id="memberId" class="form-control" min="1" maxLength="7" required>
+                      <input type="text" id="memberId" class="form-control" maxlength="10" required>
                       <div id="memberLookupMessage" class="form-text">Enter a registered student or staff ID.</div>
                     </div>
                     <div class="col-md-4">
@@ -140,13 +142,11 @@
           </div>
         </div>
 
-
       </main>
     </div>
   </div>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
-  <!-- Script -->
 <script>
 document.addEventListener("DOMContentLoaded", () => {
   const issuedForm = document.getElementById("issuedForm");
@@ -161,185 +161,17 @@ document.addEventListener("DOMContentLoaded", () => {
   const memberLookupMessage = document.getElementById("memberLookupMessage");
   const memberIssuedSummary = document.getElementById("memberIssuedSummary");
   const saveBtn = document.getElementById("saveBtn");
+  const paginationEl = document.getElementById("issuesPagination");
   const issuedBookModal = new bootstrap.Modal(document.getElementById("issuedBookModal"));
   const selectedIssueIds = new Set();
+  let currentIssues = [];
+  let currentPage = 1;
   let editingId = null;
-
-  document.getElementById("logoutBtn").addEventListener("click", () => {
-    localStorage.removeItem("userEmail");
-    localStorage.removeItem("userPassword");
-    localStorage.removeItem("userRole");
-  });
-
-  function readList(key) {
-    try {
-      const value = JSON.parse(localStorage.getItem(key));
-      return Array.isArray(value) ? value : [];
-    } catch (error) {
-      return [];
-    }
-  }
 
   function escapeHtml(value) {
     const element = document.createElement("span");
     element.textContent = value == null ? "" : String(value);
     return element.innerHTML;
-  }
-
-  function getCatalogBooks() {
-    return readList("books");
-  }
-
-  function saveCatalogBooks(books) {
-    localStorage.setItem("books", JSON.stringify(books));
-  }
-
-  function getIssuedBooks() {
-    return readList("issuedBooks");
-  }
-
-  function getBookStock(book) {
-    const quantity = Number(book && book.quantity);
-    return Number.isFinite(quantity) && quantity > 0 ? quantity : 0;
-  }
-
-  function getIssueQuantity(issue) {
-    const quantity = Number(issue.quantity);
-    return Number.isInteger(quantity) && quantity > 0 ? quantity : 1;
-  }
-
-  function getIssueId(issue) {
-    if (!issue) return "";
-    if (issue.issueId) return String(issue.issueId);
-    return `${String(issue.id || "")}|${String(issue.memberId || "")}|${String(issue.date || "")}|${String(issue.name || "")}`;
-  }
-
-  function hasReturnRecordForIssue(returnedBooks, issue) {
-    return returnedBooks.some(returned => {
-      if (returned.issueId) return String(returned.issueId) === getIssueId(issue);
-      return String(returned.id) === String(issue.id) &&
-        String(returned.memberId || "") === String(issue.memberId || "") &&
-        (!returned.date || !issue.date || String(returned.date) === String(issue.date));
-    });
-  }
-
-  function getMemberType(issue) {
-    const member = readList("members").find(item => String(item.id) === String(issue.memberId || ""));
-    return issue.memberType === "staff" || (!issue.memberType && member && member.personType === "staff")
-      ? "Staff"
-      : "Student";
-  }
-
-  function reconcileExistingIssues() {
-    const catalogBooks = getCatalogBooks();
-    const issuedBooks = getIssuedBooks();
-    const returnedBooks = readList("returnbooks");
-    let catalogChanged = false;
-    let issuesChanged = false;
-
-    issuedBooks.forEach(issue => {
-      if (!issue.issueId) {
-        issue.issueId = getIssueId(issue) || `issue-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-        issuesChanged = true;
-      }
-      if (issue.stockDeducted === true) return;
-
-      const wasReturned = issue.status === "Returned" || hasReturnRecordForIssue(returnedBooks, issue);
-      if (!wasReturned) {
-        const catalogBook = catalogBooks.find(book => String(book.id) === String(issue.id));
-        if (catalogBook) {
-          catalogBook.quantity = Math.max(0, getBookStock(catalogBook) - getIssueQuantity(issue));
-          catalogChanged = true;
-        }
-      }
-      issue.stockDeducted = true;
-      issuesChanged = true;
-    });
-
-    if (catalogChanged) saveCatalogBooks(catalogBooks);
-    if (issuesChanged) localStorage.setItem("issuedBooks", JSON.stringify(issuedBooks));
-  }
-
-  function findCatalogBook(id) {
-    return getCatalogBooks().find(book => String(book.id) === String(id));
-  }
-
-  function updateAvailableStock() {
-    const id = bookIdInput.value.trim();
-    const book = findCatalogBook(id);
-    if (!book) {
-      availableStock.textContent = id ? "Available copies: Book not found" : "Available copies: Select a book";
-      availableStock.className = "badge bg-secondary fs-6";
-      bookNameInput.value = "";
-      quantityInput.removeAttribute("max");
-      return;
-    }
-
-    bookNameInput.value = book.name;
-    let quantity = getBookStock(book);
-    if (editingId !== null) {
-      const existingIssue = getIssuedBooks().find(issue => getIssueId(issue) === String(editingId));
-      if (existingIssue && existingIssue.status !== "Returned") {
-        quantity += getIssueQuantity(existingIssue);
-      }
-    }
-
-    availableStock.textContent = `Available copies: ${quantity}`;
-    availableStock.className = `badge ${quantity > 0 ? "bg-success" : "bg-danger"} fs-6`;
-    quantityInput.max = String(quantity);
-  }
-
-  function updateMemberLookup() {
-    const id = memberIdInput.value.trim();
-    const member = readList("members").find(item => String(item.id) === id);
-    const personType = member && member.personType === "staff" ? "Staff" : "Student";
-    memberNameInput.value = member ? member.name : "";
-    memberLookupMessage.textContent = member ? `${personType} found: ${member.name}` : (id ? "No student or staff found with this ID." : "Enter a registered student or staff ID.");
-    memberLookupMessage.className = member ? "form-text text-success" : "form-text text-danger";
-    renderMemberIssuedSummary(id, member);
-  }
-
-  function renderMemberIssuedSummary(id, member) {
-    if (!id) {
-      memberIssuedSummary.textContent = "Enter a borrower ID to see their currently issued books.";
-      return;
-    }
-    if (!member) {
-      memberIssuedSummary.textContent = "Register this student or staff member before issuing books.";
-      return;
-    }
-
-    const issues = getIssuedBooks().filter(issue =>
-      (String(issue.memberId || "") === id ||
-        (!issue.memberId && String(issue.member || "").toLowerCase() === String(member.name || "").toLowerCase())) &&
-      issue.status !== "Returned" &&
-      !hasReturnRecordForIssue(readList("returnbooks"), issue)
-    );
-    if (issues.length === 0) {
-      memberIssuedSummary.innerHTML = `<strong>${escapeHtml(member.name)}</strong> has no currently issued books.`;
-      return;
-    }
-
-    const totalCopies = issues.reduce((total, issue) => total + getIssueQuantity(issue), 0);
-    const rows = issues.map(issue =>
-      `<tr><td>${escapeHtml(issue.name)}</td><td>${getIssueQuantity(issue)}</td><td>${escapeHtml(issue.date)}</td></tr>`
-    ).join("");
-    memberIssuedSummary.innerHTML =
-      `<strong>${escapeHtml(member.name)}</strong> (Borrower ID: ${escapeHtml(id)}) has ${issues.length} issued title(s), ${totalCopies} book copy/copies.` +
-      `<div class="table-responsive mt-2"><table class="table table-sm table-bordered mb-0"><thead><tr><th>Book</th><th>Quantity</th><th>Issued Date</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-  }
-
-  function setEditMode(id) {
-    editingId = id;
-    bookIdInput.readOnly = id !== null;
-    saveBtn.textContent = id === null ? "Save" : "Update";
-    updateAvailableStock();
-  }
-
-  function logActivity(type, text) {
-    const activities = readList("activities");
-    activities.push({ type, text, time: new Date().toISOString() });
-    localStorage.setItem("activities", JSON.stringify(activities.slice(-100)));
   }
 
   function getDueDate(issueDate) {
@@ -351,52 +183,145 @@ document.addEventListener("DOMContentLoaded", () => {
     return `${dueYear}-${String(dueMonth).padStart(2, "0")}-${String(dueDay).padStart(2, "0")}`;
   }
 
-  function loadIssuedBooks() {
-    const books = getIssuedBooks();
-    tbody.innerHTML = "";
-    if (books.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="11" class="text-muted">No books have been issued yet.</td></tr>';
-      updateIssueSelectionControls(0);
+  async function updateAvailableStock() {
+    const id = bookIdInput.value.trim();
+    if (!id) {
+      availableStock.textContent = "Available copies: Select a book";
+      availableStock.className = "badge bg-secondary fs-6";
+      bookNameInput.value = "";
+      quantityInput.removeAttribute("max");
       return;
     }
 
-    const existingIssueIds = new Set(books.map(book => getIssueId(book)));
-    selectedIssueIds.forEach(id => {
-      if (!existingIssueIds.has(id)) selectedIssueIds.delete(id);
-    });
+    if (!/^\d{5}$/.test(id)) {
+      availableStock.textContent = "Available copies: Enter 5-digit Book ID";
+      availableStock.className = "badge bg-secondary fs-6";
+      bookNameInput.value = "";
+      quantityInput.removeAttribute("max");
+      return;
+    }
 
-    books.forEach(book => {
-      const issueId = getIssueId(book);
-      const row = `
+    try {
+      const data = await window.apiService.request("/books/" + encodeURIComponent(id));
+      const book = data.book;
+      bookNameInput.value = book.name;
+      let quantity = Number(book.quantity) || 0;
+      if (editingId !== null) {
+        const existingIssue = currentIssues.find(i => String(i.issueId) === String(editingId));
+        if (existingIssue && existingIssue.status !== "Returned" && String(existingIssue.id) === String(id)) {
+          quantity += Number(existingIssue.quantity) || 0;
+        }
+      }
+      availableStock.textContent = `Available copies: ${quantity}`;
+      availableStock.className = `badge ${quantity > 0 ? "bg-success" : "bg-danger"} fs-6`;
+      quantityInput.max = String(quantity);
+    } catch {
+      availableStock.textContent = "Available copies: Book not found";
+      availableStock.className = "badge bg-secondary fs-6";
+      bookNameInput.value = "";
+      quantityInput.removeAttribute("max");
+    }
+  }
+
+  async function updateMemberLookup() {
+    const id = memberIdInput.value.trim();
+    if (!id) {
+      memberNameInput.value = "";
+      memberLookupMessage.textContent = "Enter a registered student or staff ID.";
+      memberLookupMessage.className = "form-text";
+      memberIssuedSummary.textContent = "Enter a borrower ID to see their currently issued books.";
+      return;
+    }
+
+    try {
+      const data = await window.apiService.request("/members/" + encodeURIComponent(id));
+      const member = data.member;
+      const issues = data.activeIssues || [];
+      const personType = member.personType === "staff" ? "Staff" : "Student";
+
+      memberNameInput.value = member.name;
+      memberLookupMessage.textContent = `${personType} found: ${member.name}`;
+      memberLookupMessage.className = "form-text text-success";
+
+      if (issues.length === 0) {
+        memberIssuedSummary.innerHTML = `<strong>${escapeHtml(member.name)}</strong> has no currently issued books.`;
+        return;
+      }
+
+      const totalCopies = issues.reduce((total, issue) => total + (Number(issue.quantity) || 1), 0);
+      const rows = issues.map(issue =>
+        `<tr><td>${escapeHtml(issue.name)}</td><td>${Number(issue.quantity) || 1}</td><td>${escapeHtml(issue.date)}</td></tr>`
+      ).join("");
+      memberIssuedSummary.innerHTML =
+        `<strong>${escapeHtml(member.name)}</strong> (Borrower ID: ${escapeHtml(id)}) has ${issues.length} issued title(s), ${totalCopies} book copy/copies.` +
+        `<div class="table-responsive mt-2"><table class="table table-sm table-bordered mb-0"><thead><tr><th>Book</th><th>Quantity</th><th>Issued Date</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    } catch {
+      memberNameInput.value = "";
+      memberLookupMessage.textContent = "No student or staff found with this ID.";
+      memberLookupMessage.className = "form-text text-danger";
+      memberIssuedSummary.textContent = "Register this student or staff member before issuing books.";
+    }
+  }
+
+  function setEditMode(id) {
+    editingId = id;
+    bookIdInput.readOnly = id !== null;
+    saveBtn.textContent = id === null ? "Save" : "Update";
+    updateAvailableStock();
+  }
+
+  async function loadIssuedBooks(page) {
+    if (typeof page === "number") currentPage = page;
+    tbody.innerHTML = '<tr><td colspan="11" class="text-muted">Loading issued records...</td></tr>';
+
+    try {
+      const params = new URLSearchParams({ page: String(currentPage), limit: "10" });
+      const data = await window.apiService.request("/issues?" + params.toString());
+      const books = data.issues || [];
+      currentIssues = books;
+
+      if (books.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="11" class="text-muted">No books have been issued yet.</td></tr>';
+        updateIssueSelectionControls(0);
+        window.apiService.renderPagination(paginationEl, data.pagination, loadIssuedBooks);
+        return;
+      }
+
+      tbody.innerHTML = books.map(book => `
         <tr>
-          <td><input type="checkbox" class="form-check-input issue-selection" value="${escapeHtml(issueId)}" aria-label="Select issue for ${escapeHtml(book.name)}"${selectedIssueIds.has(issueId) ? " checked" : ""}></td>
+          <td><input type="checkbox" class="form-check-input issue-selection" value="${escapeHtml(book.issueId)}" aria-label="Select issue for ${escapeHtml(book.name)}"${selectedIssueIds.has(book.issueId) ? " checked" : ""}></td>
           <td>${escapeHtml(book.id)}</td>
           <td>${escapeHtml(book.name)}</td>
           <td>${escapeHtml(book.memberId || "")}</td>
           <td>${escapeHtml(book.member)}</td>
-          <td>${escapeHtml(getMemberType(book))}</td>
-          <td>${getIssueQuantity(book)}</td>
+          <td>${escapeHtml(book.memberType === "staff" ? "Staff" : "Student")}</td>
+          <td>${Number(book.quantity) || 1}</td>
           <td>${escapeHtml(book.date)}</td>
-          <td>${escapeHtml(getDueDate(book.date))}</td>
+          <td>${escapeHtml(book.dueDate || getDueDate(book.date))}</td>
           <td>${escapeHtml(book.status)}</td>
           <td>
             <div class="d-flex justify-content-center">
-              <button class="btn btn-primary me-2" data-action="edit" data-id="${escapeHtml(issueId)}">Edit</button>
-              <button class="btn btn-danger" data-action="delete" data-id="${escapeHtml(issueId)}">Delete</button>
+              <button class="btn btn-primary me-2" data-action="edit" data-id="${escapeHtml(book.issueId)}">Edit</button>
+              <button class="btn btn-danger" data-action="delete" data-id="${escapeHtml(book.issueId)}">Delete</button>
             </div>
           </td>
         </tr>
-      `;
-      tbody.insertAdjacentHTML("beforeend", row);
-    });
-    tbody.querySelectorAll("input.issue-selection").forEach(checkbox => {
-      checkbox.addEventListener("change", () => {
-        if (checkbox.checked) selectedIssueIds.add(checkbox.value);
-        else selectedIssueIds.delete(checkbox.value);
-        updateIssueSelectionControls(books.length);
+      `).join("");
+
+      tbody.querySelectorAll("input.issue-selection").forEach(checkbox => {
+        checkbox.addEventListener("change", () => {
+          if (checkbox.checked) selectedIssueIds.add(checkbox.value);
+          else selectedIssueIds.delete(checkbox.value);
+          updateIssueSelectionControls(books.length);
+        });
       });
-    });
-    updateIssueSelectionControls(books.length);
+
+      updateIssueSelectionControls(books.length);
+      window.apiService.renderPagination(paginationEl, data.pagination, loadIssuedBooks);
+    } catch (error) {
+      tbody.innerHTML = '<tr><td colspan="11" class="text-danger">Failed to load issued books.</td></tr>';
+      window.apiService.showToast(error.message || "Failed to load issues.", "danger");
+    }
   }
 
   function updateIssueSelectionControls(totalIssues) {
@@ -419,116 +344,49 @@ document.addEventListener("DOMContentLoaded", () => {
     if (button.dataset.action === "delete") window.deleteBook(button.dataset.id);
   });
 
-  issuedForm.addEventListener("submit", function(e) {
+  issuedForm.addEventListener("submit", async function(e) {
     e.preventDefault();
 
-    const id = bookIdInput.value.trim();
+    const bookId = bookIdInput.value.trim();
     const memberId = memberIdInput.value.trim();
     const date = document.getElementById("issuedDate").value.trim();
     const quantity = Number(quantityInput.value);
-    const currentMemberId = memberId;
-    const currentBookId = id;
-    const member = readList("members").find(item => String(item.id) === memberId);
-    if (!/^\d{5}$/.test(id)) {
-      alert("Book ID must contain exactly 5 digits.");
+
+    if (!/^\d{5}$/.test(bookId)) {
+      window.apiService.showToast("Book ID must contain exactly 5 digits.", "warning");
+      return;
+    }
+    if (!memberId || !date || !Number.isInteger(quantity) || quantity < 1 || !memberNameInput.value) {
+      window.apiService.showToast("Please fill all required fields correctly!", "warning");
       return;
     }
 
-    if (!memberId || !date || !Number.isInteger(quantity) || quantity < 1 || !member) {
-      alert("Please fill all required fields correctly!");
-      return;
-    }
-
-    const catalogBooks = getCatalogBooks();
-    const catalogIndex = catalogBooks.findIndex(book => String(book.id) === String(id));
-    if (catalogIndex === -1) {
-      alert("Book ID not found. Add this book before issuing it.");
-      return;
-    }
-    const catalogBook = catalogBooks[catalogIndex];
-    const issuedBooks = getIssuedBooks();
-    const issueIndex = issuedBooks.findIndex(book => getIssueId(book) === String(editingId));
-    const existingIssue = issueIndex === -1 ? null : issuedBooks[issueIndex];
-    const returnedBooks = readList("returnbooks");
-    const isReturned = existingIssue && (
-      existingIssue.status === "Returned" || hasReturnRecordForIssue(returnedBooks, existingIssue)
-    );
-
-    if (existingIssue && isReturned) {
-      alert("This book has already been returned. Add a new issue after removing the old issue record.");
-      return;
-    }
-
-    const duplicateIssue = issuedBooks.some((issue, index) =>
-      index !== issueIndex &&
-      String(issue.id) === String(id) &&
-      String(issue.memberId || "") === String(memberId) &&
-      issue.status !== "Returned" &&
-      !hasReturnRecordForIssue(returnedBooks, issue)
-    );
-    if (duplicateIssue) {
-      alert("This borrower already has an active issue for this book. Return it before issuing it again.");
-      return;
-    }
-
-    const availableToIssue = getBookStock(catalogBook) + (existingIssue ? getIssueQuantity(existingIssue) : 0);
-    if (quantity > availableToIssue) {
-      alert(`Only ${availableToIssue} copy/copies of this book are available.`);
-      return;
-    }
-
-    catalogBook.quantity = availableToIssue - quantity;
-    saveCatalogBooks(catalogBooks);
-
-    if (existingIssue) {
-      issuedBooks[issueIndex] = {
-        ...existingIssue,
-        id,
-        issueId: existingIssue.issueId || getIssueId(existingIssue),
-        name: catalogBook.name,
-        memberId,
-        member: member.name,
-        memberType: member.personType || "student",
-        quantity,
-        date,
-        status: "Issued",
-        stockDeducted: true
-      };
-      const reportIndex = readList("reports").findIndex(report =>
-        report.title === existingIssue.name && report.member === existingIssue.member
-      );
-      if (reportIndex !== -1) {
-        const reports = readList("reports");
-        reports[reportIndex] = { ...reports[reportIndex], member: member.name, memberId, title: catalogBook.name, date };
-        localStorage.setItem("reports", JSON.stringify(reports));
+    window.apiService.setButtonLoading(saveBtn, true, editingId ? "Updating..." : "Issuing...");
+    try {
+      let res;
+      if (editingId !== null) {
+        res = await window.apiService.request("/issues/" + encodeURIComponent(editingId), {
+          method: "PUT",
+          body: { bookId, memberId, quantity, date }
+        });
+      } else {
+        res = await window.apiService.request("/issues", {
+          method: "POST",
+          body: { bookId, memberId, quantity, date }
+        });
       }
-      alert("Issued book updated successfully!");
-    } else {
-      issuedBooks.push({
-        id,
-        issueId: `issue-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
-        name: catalogBook.name,
-        memberId,
-        member: member.name,
-        memberType: member.personType || "student",
-        quantity,
-        date,
-        status: "Issued",
-        stockDeducted: true
-      });
-      addReport(memberId, member.name, catalogBook.name);
-      alert("Book issued successfully!");
-    }
 
-    localStorage.setItem("issuedBooks", JSON.stringify(issuedBooks));
-    logActivity("issue", `Issued ${quantity} copy/copies of "${catalogBook.name}" to ${member.name} (Borrower ID: ${memberId})`);
-    this.reset();
-    issuedBookModal.hide();
-    memberIdInput.value = currentMemberId;
-    bookIdInput.value = currentBookId;
-    setEditMode(null);
-    loadIssuedBooks();
-    updateMemberLookup();
+      window.apiService.showToast(res.message || "Saved successfully!", "success");
+      this.reset();
+      issuedBookModal.hide();
+      setEditMode(null);
+      loadIssuedBooks(currentPage);
+    } catch (error) {
+      window.apiService.showToast(error.message || "Could not save issue record.", "danger");
+    } finally {
+      window.apiService.setButtonLoading(saveBtn, false);
+      saveBtn.textContent = editingId === null ? "Save" : "Update";
+    }
   });
 
   addBtn.addEventListener("click", (event) => {
@@ -539,51 +397,18 @@ document.addEventListener("DOMContentLoaded", () => {
     bookIdInput.focus();
   });
 
-  function deleteIssueRecords(issueIds) {
-    const books = getIssuedBooks();
-    const idsToDelete = new Set(issueIds.map(String));
-    const selectedIssues = books.filter(book => idsToDelete.has(getIssueId(book)));
-    if (selectedIssues.length === 0) return;
-
-    const wasReturnedByIssue = new Map();
-    const returnedBooks = readList("returnbooks");
-    selectedIssues.forEach(issue => {
-      const wasReturned = issue.status === "Returned" || hasReturnRecordForIssue(returnedBooks, issue);
-      wasReturnedByIssue.set(getIssueId(issue), wasReturned);
-      if (!wasReturned && issue.stockDeducted === true) {
-        const catalogBooks = getCatalogBooks();
-        const catalogBook = catalogBooks.find(book => String(book.id) === String(issue.id));
-        if (catalogBook) {
-          catalogBook.quantity = getBookStock(catalogBook) + getIssueQuantity(issue);
-          saveCatalogBooks(catalogBooks);
-        }
-      }
-      logActivity("issue-delete", `Issue record deleted for "${issue.name}" (Borrower ID: ${issue.memberId || "unknown"})`);
-    });
-
-    localStorage.setItem("issuedBooks", JSON.stringify(books.filter(book => !idsToDelete.has(getIssueId(book)))));
-    const deletedReturnedIssueKeys = new Set(
-      selectedIssues.filter(issue => wasReturnedByIssue.get(getIssueId(issue))).map(issue => `${String(issue.id)}|${String(issue.memberId || "")}`)
-    );
-    if (deletedReturnedIssueKeys.size > 0) {
-      localStorage.setItem("returnbooks", JSON.stringify(
-        returnedBooks.filter(book => !deletedReturnedIssueKeys.has(`${String(book.id)}|${String(book.memberId || "")}`))
-      ));
+  window.deleteBook = async function(id) {
+    if (!confirm("Are you sure you want to delete this issue record?")) return;
+    try {
+      const res = await window.apiService.request("/issues/" + encodeURIComponent(id), {
+        method: "DELETE"
+      });
+      selectedIssueIds.delete(String(id));
+      window.apiService.showToast(res.message || "Issue record deleted!", "success");
+      loadIssuedBooks(currentPage);
+    } catch (error) {
+      window.apiService.showToast(error.message || "Delete failed.", "danger");
     }
-    const reports = readList("reports").filter(report => !selectedIssues.some(issue =>
-      report.title === issue.name && report.member === issue.member
-    ));
-    localStorage.setItem("reports", JSON.stringify(reports));
-    selectedIssueIds.clear();
-    loadIssuedBooks();
-    updateAvailableStock();
-    updateMemberLookup();
-  }
-
-  window.deleteBook = function(id) {
-    const issue = getIssuedBooks().find(book => getIssueId(book) === String(id));
-    if (!issue || !confirm("Are you sure you want to delete this issue record?")) return;
-    deleteIssueRecords([id]);
   };
 
   document.getElementById("selectAllIssues").addEventListener("change", event => {
@@ -595,36 +420,57 @@ document.addEventListener("DOMContentLoaded", () => {
     updateIssueSelectionControls(tbody.querySelectorAll("input.issue-selection").length);
   });
 
-  document.getElementById("deleteSelectedIssuesBtn").addEventListener("click", () => {
-    const selectedIssues = getIssuedBooks().filter(issue => selectedIssueIds.has(getIssueId(issue)));
-    if (selectedIssues.length === 0) {
-      alert("Select at least one issue record to delete.");
+  document.getElementById("deleteSelectedIssuesBtn").addEventListener("click", async () => {
+    const ids = Array.from(selectedIssueIds);
+    if (ids.length === 0) {
+      window.apiService.showToast("Select at least one issue record to delete.", "warning");
       return;
     }
-    if (!confirm(`Delete ${selectedIssues.length} selected issue record(s)? This cannot be undone.`)) return;
-    deleteIssueRecords(selectedIssues.map(getIssueId));
+    if (!confirm(`Delete ${ids.length} selected issue record(s)? This cannot be undone.`)) return;
+
+    try {
+      const res = await window.apiService.request("/issues/bulk", {
+        method: "DELETE",
+        body: { ids }
+      });
+      selectedIssueIds.clear();
+      window.apiService.showToast(res.message || "Selected issue records deleted.", "success");
+      loadIssuedBooks(1);
+    } catch (error) {
+      window.apiService.showToast(error.message || "Bulk delete failed.", "danger");
+    }
   });
 
   window.editBook = function(id) {
-    const book = getIssuedBooks().find(issue => getIssueId(issue) === String(id));
+    const book = currentIssues.find(issue => String(issue.issueId) === String(id));
     if (!book) return;
-    if (book.status === "Returned" || hasReturnRecordForIssue(readList("returnbooks"), book)) {
-      alert("This book has already been returned. Delete the old issue record before creating a new issue.");
+    if (book.status === "Returned") {
+      window.apiService.showToast("This book has already been returned. Delete the old issue record before creating a new issue.", "warning");
       return;
     }
 
     bookIdInput.value = book.id;
     memberIdInput.value = book.memberId || "";
-    quantityInput.value = getIssueQuantity(book);
+    quantityInput.value = Number(book.quantity) || 1;
     document.getElementById("issuedDate").value = book.date;
-    setEditMode(getIssueId(book));
+    setEditMode(book.issueId);
     updateMemberLookup();
     issuedBookModal.show();
     bookIdInput.focus();
   };
 
-  bookIdInput.addEventListener("input", updateAvailableStock);
-  memberIdInput.addEventListener("input", updateMemberLookup);
+  let bookLookupTimer = null;
+  bookIdInput.addEventListener("input", () => {
+    clearTimeout(bookLookupTimer);
+    bookLookupTimer = setTimeout(updateAvailableStock, 200);
+  });
+
+  let memberLookupTimer = null;
+  memberIdInput.addEventListener("input", () => {
+    clearTimeout(memberLookupTimer);
+    memberLookupTimer = setTimeout(updateMemberLookup, 250);
+  });
+
   issuedForm.addEventListener("reset", () => {
     setEditMode(null);
     memberIssuedSummary.textContent = "Enter a borrower ID to see their currently issued books.";
@@ -635,35 +481,8 @@ document.addEventListener("DOMContentLoaded", () => {
     availableStock.className = "badge bg-success fs-6";
   });
 
-  reconcileExistingIssues();
-  loadIssuedBooks();
-  updateAvailableStock();
+  loadIssuedBooks(1);
 });
-
-function addReport(memberId, memberName, bookName) {
-  let reports;
-  try {
-    reports = JSON.parse(localStorage.getItem("reports")) || [];
-  } catch (error) {
-    reports = [];
-  }
-  const newReport = {
-    member: memberName,
-    memberId,
-    title: bookName,
-    date: new Date().toLocaleDateString("en-US", {
-      month: "long",
-      day: "numeric",
-      year: "numeric"
-    })
-  };
-  reports.push(newReport);
-  localStorage.setItem("reports", JSON.stringify(reports));
-}
 </script>
-
-
-
-
 </body>
 </html>

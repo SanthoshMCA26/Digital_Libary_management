@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="/env.js"></script>
+  <script src="../../js/config.js"></script>
+  <script src="../../js/api.js"></script>
   <script src="../../auth-guard.js"></script>
   <title>Digital Library Dashboard</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -15,7 +18,7 @@
     }
   </style>
 </head>
-<body class="bg-warning bg-opacity-10" >
+<body class="bg-warning bg-opacity-10">
 
   <!-- Navbar -->
   <nav class="navbar navbar-expand-lg navbar-dark bg-dark px-3 fixed-top">
@@ -36,7 +39,7 @@
   </nav>
 
   <div class="container-fluid mt-4 pt-3">
-    <div class="row"> 
+    <div class="row">
       <!-- Main Content -->
       <main class="col-12 p-4">
         <header class="mb-4">
@@ -59,7 +62,7 @@
             <div class="card text-center bg-primary text-white border border-dark border-3 rounded-3 shadow-lg">
               <div class="card-body">
                 <h5 class="fw-bold text-white">Total Books</h5>
-                <p class="fs-4 mb-0" id="statTotalBooks">0</p>
+                <p class="fs-4 mb-0" id="statTotalBooks">...</p>
                 <small>Titles in library</small>
               </div>
             </div>
@@ -68,7 +71,7 @@
             <div class="card text-center bg-success text-white border border-dark border-3 rounded-3 shadow-lg">
               <div class="card-body">
                 <h5 class="fw-bold text-white">Available Books</h5>
-                <p class="fs-4 mb-0" id="statAvailable">0</p>
+                <p class="fs-4 mb-0" id="statAvailable">...</p>
                 <small>Copies on the shelf</small>
               </div>
             </div>
@@ -77,7 +80,7 @@
             <div class="card text-center bg-warning text-white border border-dark border-3 rounded-3 shadow-lg">
               <div class="card-body">
                 <h5 class="fw-bold text-white">Issued Books</h5>
-                <p class="fs-4 mb-0" id="statIssued">0</p>
+                <p class="fs-4 mb-0" id="statIssued">...</p>
                 <small>Currently issued</small>
               </div>
             </div>
@@ -86,7 +89,7 @@
             <div class="card text-center bg-danger text-white border border-dark border-3 rounded-3 shadow-lg">
               <div class="card-body">
                 <h5 class="fw-bold text-white">Total Borrowers</h5>
-                <p class="fs-4 mb-0" id="statMembers">0</p>
+                <p class="fs-4 mb-0" id="statMembers">...</p>
                 <small>Registered students and staff</small>
               </div>
             </div>
@@ -99,7 +102,9 @@
             <div class="card h-100">
               <div class="card-body">
                 <h5 class="fw-bold mb-3">Recent Activities</h5>
-                <ul class="list-unstyled mb-0" id="activityList"></ul>
+                <ul class="list-unstyled mb-0" id="activityList">
+                  <li class="text-muted">Loading activities...</li>
+                </ul>
               </div>
             </div>
           </div>
@@ -118,208 +123,193 @@
           </div>
         </div>
 
+        <!-- Contact Messages Admin Panel -->
+        <div class="row g-3 mt-1">
+          <div class="col-12">
+            <div class="card">
+              <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                  <h5 class="fw-bold mb-0">Contact Inquiries</h5>
+                  <button type="button" id="refreshContactsBtn" class="btn btn-sm btn-outline-secondary">Refresh</button>
+                </div>
+                <div class="table-responsive">
+                  <table class="table table-sm table-bordered text-center mb-0">
+                    <thead class="table-light">
+                      <tr>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Subject</th>
+                        <th>Message</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody id="contactTableBody">
+                      <tr><td colspan="6" class="text-muted">Loading inquiries...</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
       </main>
     </div>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script>
-  // If user is not logged in, send them to login page
-  if (!localStorage.getItem("userRole")) {
-    window.location.replace("../../Login/login.html");
-  }
-
-  // Get list from localStorage (always return an array)
-  function getList(key) {
-    var data = localStorage.getItem(key);
-
-    if (!data) {
-      return [];
+  <script>
+    function safeText(text) {
+      var div = document.createElement("div");
+      div.textContent = text || "";
+      return div.innerHTML;
     }
 
-    try {
-      return JSON.parse(data);
-    } catch {
-      return [];
-    }
-  }
-
-  // Make text safe for HTML
-  function safeText(text) {
-    var div = document.createElement("div");
-    div.textContent = text || "";
-    return div.innerHTML;
-  }
-
-  // Show "time ago" in simple words
-  function timeAgo(dateString) {
-    var seconds = Math.floor((Date.now() - new Date(dateString).getTime()) / 1000);
-
-    if (isNaN(seconds)) {
-      return "";
-    }
-    if (seconds < 60) {
-      return "just now";
-    }
-    if (seconds < 3600) {
-      return Math.floor(seconds / 60) + " min ago";
-    }
-    if (seconds < 86400) {
-      return Math.floor(seconds / 3600) + " hr ago";
+    function timeAgo(dateString) {
+      var seconds = Math.floor((Date.now() - new Date(dateString).getTime()) / 1000);
+      if (isNaN(seconds)) return "";
+      if (seconds < 60) return "just now";
+      if (seconds < 3600) return Math.floor(seconds / 60) + " min ago";
+      if (seconds < 86400) return Math.floor(seconds / 3600) + " hr ago";
+      return Math.floor(seconds / 86400) + " day(s) ago";
     }
 
-    return Math.floor(seconds / 86400) + " day(s) ago";
-  }
+    const ACTIVITY_STYLE = {
+      "book-add":    { icon: "fa-book",             color: "text-warning" },
+      "book-update": { icon: "fa-pen-to-square",    color: "text-info" },
+      "book-delete": { icon: "fa-trash",            color: "text-danger" },
+      "book-delete-selected": { icon: "fa-trash",   color: "text-danger" },
+      "issue":       { icon: "fa-book-open-reader", color: "text-success" },
+      "issue-delete":{ icon: "fa-trash",            color: "text-danger" },
+      "return":      { icon: "fa-rotate-left",      color: "text-secondary" },
+      "return-delete":{ icon: "fa-trash",           color: "text-danger" },
+      "member-add":  { icon: "fa-user-plus",        color: "text-primary" },
+      "member-delete":{ icon: "fa-user-minus",      color: "text-danger" },
+      "staff-add":   { icon: "fa-user-tie",         color: "text-primary" },
+      "staff-delete":{ icon: "fa-user-tie",         color: "text-danger" }
+    };
 
-  // Icons and colors for each activity type
-  const ACTIVITY_STYLE = {
-    "book-add":    { icon: "fa-book",             color: "text-warning" },
-    "book-update": { icon: "fa-pen-to-square",    color: "text-info" },
-    "book-delete": { icon: "fa-trash",            color: "text-danger" },
-    "issue":       { icon: "fa-book-open-reader", color: "text-success" },
-    "return":      { icon: "fa-rotate-left",      color: "text-secondary" },
-    "member-add":  { icon: "fa-user-plus",        color: "text-primary" },
-    "staff-add":   { icon: "fa-user-tie",         color: "text-primary" },
-    "staff-delete":{ icon: "fa-user-tie",         color: "text-danger" }
-  };
+    var chart = null;
 
-  var chart = null; // chart object
-  function updateDashboard() {
-    // Get the saved lists
-    var books = getList("books");
-    var members = getList("members");
-    var activities = getList("activities");
-    var issuedBooks = getList("issuedBooks");
-    var returnedBooks = getList("returnbooks");
+    async function updateDashboard() {
+      try {
+        var data = await window.apiService.request("/dashboard");
+        var stats = data.stats || {};
+        var recentActivities = data.recentActivities || [];
 
-    // Count the total number of copies
-    var totalCopies = 0;
-    for (var i = 0; i < books.length; i++) {
-      totalCopies += parseInt(books[i].quantity) || 0;
-    }
+        document.getElementById("statTotalBooks").textContent = stats.totalBooks ?? 0;
+        document.getElementById("statAvailable").textContent = stats.availableCopies ?? 0;
+        document.getElementById("statIssued").textContent = stats.currentlyIssued ?? 0;
+        document.getElementById("statMembers").textContent = stats.totalMembers ?? 0;
 
-    // Count issued and returned books
-    var issuedCount = issuedBooks.length;
-    var returnedCount = returnedBooks.length;
-    var currentIssued = 0;
-
-    for (var i = 0; i < issuedBooks.length; i++) {
-      var wasReturned = false;
-
-      for (var j = 0; j < returnedBooks.length; j++) {
-        if (String(issuedBooks[i].id) === String(returnedBooks[j].id)) {
-          wasReturned = true;
-          break;
-        }
-      }
-
-      if (!wasReturned) {
-        currentIssued++;
-      }
-    }
-
-    // Show stats
-    document.getElementById("statTotalBooks").textContent = books.length;
-    document.getElementById("statAvailable").textContent = Math.max(totalCopies - currentIssued, 0);
-    document.getElementById("statIssued").textContent = currentIssued;
-    document.getElementById("statMembers").textContent = members.length;
-
-    // Show the six most recent activities
-    var list = document.getElementById("activityList");
-    var recentActivities = activities.slice(-6);
-    recentActivities.reverse();
-
-    if (recentActivities.length === 0) {
-      list.innerHTML = '<li class="text-muted">No activity yet. Add a book to get started.</li>';
-    } else {
-      list.innerHTML = "";
-
-      for (var i = 0; i < recentActivities.length; i++) {
-        var activity = recentActivities[i];
-        var style = ACTIVITY_STYLE[activity.type];
-
-        if (!style) {
-          style = { icon: "fa-circle-info", color: "text-secondary" };
+        var list = document.getElementById("activityList");
+        if (recentActivities.length === 0) {
+          list.innerHTML = '<li class="text-muted">No activity yet. Add a book to get started.</li>';
+        } else {
+          list.innerHTML = recentActivities.map(function (activity) {
+            var style = ACTIVITY_STYLE[activity.type] || { icon: "fa-circle-info", color: "text-secondary" };
+            return (
+              '<li class="d-flex align-items-start mb-2">' +
+                '<i class="fa-solid ' + style.icon + " " + style.color + ' me-2 mt-1"></i>' +
+                '<div class="flex-grow-1 text-start">' + safeText(activity.text) + '</div>' +
+                '<small class="text-muted ms-2 text-nowrap">' + safeText(timeAgo(activity.time)) + '</small>' +
+              '</li>'
+            );
+          }).join("");
         }
 
-        list.innerHTML +=
-          '<li class="d-flex align-items-start mb-2">' +
-            '<i class="fa-solid ' + style.icon + " " + style.color + ' me-2 mt-1"></i>' +
-            '<div class="flex-grow-1 text-start">' + safeText(activity.text) + '</div>' +
-            '<small class="text-muted ms-2 text-nowrap">' +
-              safeText(timeAgo(activity.time)) +
-            '</small>' +
-          '</li>';
-      }
-    }
+        var issuedCount = stats.issuedCount || 0;
+        var returnedCount = stats.returnedCount || 0;
+        var emptyMessage = document.getElementById("chartEmpty");
+        emptyMessage.style.display = (issuedCount + returnedCount === 0) ? "block" : "none";
 
-    // Show chart
-    var emptyMessage = document.getElementById("chartEmpty");
-
-    if (issuedCount + returnedCount === 0) {
-      emptyMessage.style.display = "block";
-    } else {
-      emptyMessage.style.display = "none";
-    }
-
-    if (typeof Chart === "undefined") {
-      return; // Chart.js not loaded
-    }
-
-    var chartData = [issuedCount, returnedCount];
-    if (chart) {
-      chart.data.datasets[0].data = chartData;
-      chart.update();
-    } else {
-      chart = new Chart(document.getElementById("issueReturnChart"), {
-        type: "bar",
-        data: {
-          labels: ["Issued", "Returned"],
-          datasets: [
-            {
-              data: chartData,
-              backgroundColor: ["#ffc107", "#198754"],
-              borderRadius: 10
-            }
-          ]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: {
-              display: false
-            }
-          },
-          scales: {
-            y: {
-              beginAtZero: true,
-              ticks: {
-                precision: 0
+        if (typeof Chart !== "undefined") {
+          var chartData = [issuedCount, returnedCount];
+          if (chart) {
+            chart.data.datasets[0].data = chartData;
+            chart.update();
+          } else {
+            chart = new Chart(document.getElementById("issueReturnChart"), {
+              type: "bar",
+              data: {
+                labels: ["Issued", "Returned"],
+                datasets: [{ data: chartData, backgroundColor: ["#ffc107", "#198754"], borderRadius: 10 }]
+              },
+              options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
               }
-            }
+            });
           }
         }
-      });
+      } catch (error) {
+        window.apiService.showToast(error.message || "Failed to load dashboard.", "danger");
+      }
     }
-  }
 
-  // Run once at start
-  updateDashboard();
+    async function loadContacts() {
+      var tbody = document.getElementById("contactTableBody");
+      try {
+        var data = await window.apiService.request("/contact?limit=10");
+        var contacts = data.contacts || [];
+        if (contacts.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="text-muted">No contact inquiries yet.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = contacts.map(function (item) {
+          var badge = item.status === "read"
+            ? '<span class="badge bg-secondary">Read</span>'
+            : '<span class="badge bg-primary">New</span>';
+          var markBtn = item.status !== "read"
+            ? '<button type="button" class="btn btn-sm btn-outline-success me-1" data-contact-action="read" data-id="' + safeText(item._id) + '">Mark Read</button>'
+            : "";
+          return (
+            "<tr>" +
+              "<td>" + safeText(item.name) + "</td>" +
+              "<td>" + safeText(item.email) + "</td>" +
+              "<td>" + safeText(item.subject) + "</td>" +
+              '<td class="text-start">' + safeText(item.message) + "</td>" +
+              "<td>" + badge + "</td>" +
+              "<td>" + markBtn + '<button type="button" class="btn btn-sm btn-danger" data-contact-action="delete" data-id="' + safeText(item._id) + '">Delete</button></td>' +
+            "</tr>"
+          );
+        }).join("");
+      } catch (error) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-danger">Could not load inquiries.</td></tr>';
+      }
+    }
 
-  // Refresh when page comes back from cache
-  window.addEventListener("pageshow", updateDashboard);
-  // Refresh if another tab changes localStorage
-  window.addEventListener("storage", updateDashboard);
+    document.addEventListener("DOMContentLoaded", function () {
+      updateDashboard();
+      loadContacts();
 
-  // Logout button clears login info
-  document.getElementById("logoutBtn").addEventListener("click", function () {
-    localStorage.removeItem("userEmail");
-    localStorage.removeItem("userPassword");
-    localStorage.removeItem("userRole");
-  });
-</script>
+      document.getElementById("refreshContactsBtn").addEventListener("click", loadContacts);
+      document.getElementById("contactTableBody").addEventListener("click", async function (event) {
+        var btn = event.target.closest("button[data-contact-action]");
+        if (!btn) return;
+        var id = btn.dataset.id;
+        var action = btn.dataset.contactAction;
+        try {
+          if (action === "read") {
+            await window.apiService.request("/contact/" + encodeURIComponent(id) + "/read", { method: "PATCH" });
+            window.apiService.showToast("Marked inquiry as read.", "success");
+          } else if (action === "delete") {
+            if (!confirm("Delete this contact inquiry?")) return;
+            await window.apiService.request("/contact/" + encodeURIComponent(id), { method: "DELETE" });
+            window.apiService.showToast("Inquiry deleted.", "success");
+          }
+          loadContacts();
+        } catch (error) {
+          window.apiService.showToast(error.message || "Action failed.", "danger");
+        }
+      });
+    });
 
+    window.addEventListener("pageshow", updateDashboard);
+  </script>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 </body>

@@ -6,7 +6,6 @@
   <title>Create Account | Digital Library</title>
   <link rel="stylesheet" href="../register/resgister.css">
   <link rel="icon" type="image/x-icon" href="../images/logo.jpg">
-  <link rel="stylesheet" href="../professional-library.css">
 </head>
 <body >
   <main class="page-shell">
@@ -57,7 +56,8 @@
           </div>
         </div>
 
-        <button type="submit" class="btn">Create account</button>
+        <button type="submit" id="registerSubmitBtn" class="btn">Create account</button>
+        <p id="registerFeedback" class="login-text" aria-live="polite"></p>
 
         <p class="login-text">
           Already have an account? <a href="../Login/login.html">Sign in</a>
@@ -66,7 +66,9 @@
     </section>
   </main>
 
-  <!-- Link to external JS -->
+  <script src="/env.js"></script>
+  <script src="../js/config.js"></script>
+  <script src="../js/api.js"></script>
   <script src="../register/register.js"></script>
 </body>
 </html>

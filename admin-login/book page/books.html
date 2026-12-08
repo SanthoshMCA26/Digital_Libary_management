@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="/env.js"></script>
+  <script src="../../js/config.js"></script>
+  <script src="../../js/api.js"></script>
   <script src="../../auth-guard.js"></script>
   <title>Books Management</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -33,7 +36,6 @@
     <div class="collapse navbar-collapse justify-content-end" id="navbarNav">
       <ul class="navbar-nav">
         <li class="nav-item"><a class="nav-link" href="../DashBoard page/DashBoard.html">Dashboard</a></li>
-        <!-- FIX: removed the stray backtick that was at the end of this href -->
         <li class="nav-item"><a class="nav-link active" href="../book page/books.html">Books</a></li>
         <li class="nav-item"><a class="nav-link" href="../member page/member.html">Students &amp; Staff</a></li>
         <li class="nav-item"><a class="nav-link" href="../issued book/issue.html">Issue Book</a></li>
@@ -50,7 +52,7 @@
       <main class="col-12 p-4">
         <header class="py-2">
           <h1 class="pt-3">Books Management Module</h1>
-          <p>Manage your library's book records stored in Local Storage</p>
+          <p>Manage your library's book records stored in the database</p>
           <div>
             <h1>Book list</h1>
             <p>Book ID must be unique, name is mandatory, and quantity must be between 1 and 999.</p>
@@ -85,10 +87,10 @@
                 <th>Action</th>
               </tr>
             </thead>
-            <!-- FIX: removed the hard-coded placeholder row; rows are rendered by JS -->
             <tbody id="bookTable"></tbody>
           </table>
         </div>
+        <div id="booksPagination"></div>
 
       </main>
     </div>
@@ -99,7 +101,6 @@
       <div class="modal-content">
         <div class="modal-header">
           <h3 class="modal-title fw-bold" id="formTitle">Add Book</h3>
-          <!-- <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button> -->
         </div>
         <form id="bookForm">
           <div class="modal-body">
@@ -123,15 +124,19 @@
               </div>
               <div class="col-md-4">
                 <label for="year" class="form-label">Published year</label>
-                <input type="text" id="year" class="form-control"  maxlength="4" pattern="[0-9]{4}" inputmode="numeric"  required>
+                <input type="text" id="year" class="form-control" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" required>
               </div>
               <div class="col-md-4">
                 <label for="quantity" class="form-label">Quantity</label>
                 <input type="number" id="quantity" class="form-control" min="1" max="999" step="1" required>
               </div>
-              <div class="col-md-8">
+              <div class="col-md-6">
                 <label for="bookUrl" class="form-label">Book details URL (optional)</label>
                 <input type="url" id="bookUrl" class="form-control" placeholder="https://example.com/book-details">
+              </div>
+              <div class="col-md-6">
+                <label for="bookCover" class="form-label">Cover image (optional)</label>
+                <input type="file" id="bookCover" class="form-control" accept="image/jpeg,image/png,image/webp,image/gif">
               </div>
             </div>
           </div>
@@ -145,58 +150,6 @@
   </div>
 
   <script>
-    // Redirect if not logged in
-    if (!localStorage.getItem("userRole")) {
-      window.location.replace("../../Login/login.html");
-    }
-
-    /* ---------- Shared helpers (same in dashboard) ---------- */
-    function getBooks() {
-      var books;
-
-      try {
-        books = JSON.parse(localStorage.getItem("books"));
-      } catch (error) {
-        books = [];
-      }
-
-      if (!books) {
-        books = [];
-      }
-
-      return books;
-    }
-
-    function saveBooks(books) {
-      localStorage.setItem("books", JSON.stringify(books));
-    }
-
-    // Writes one entry to the "activities" list that the dashboard reads.
-    // type: "book-add" | "book-update" | "book-delete" | "issue" | "return" | "member-add"
-    function logActivity(type, text) {
-      var list;
-
-      try {
-        list = JSON.parse(localStorage.getItem("activities"));
-      } catch (error) {
-        list = [];
-      }
-
-      if (!list) {
-        list = [];
-      }
-
-      list.push({ type: type, text: text, time: new Date().toISOString() });
-
-      // Keep only the most recent 100 activities
-      if (list.length > 100) {
-        list.splice(0, list.length - 100);
-      }
-
-      localStorage.setItem("activities", JSON.stringify(list));
-    }
-
-    // Prevent HTML injection when printing user text into the table
     function esc(value) {
       var div = document.createElement("div");
       div.textContent = value == null ? "" : String(value);
@@ -212,7 +165,6 @@
       }
     }
 
-    /* ---------- Page logic ---------- */
     document.addEventListener("DOMContentLoaded", function () {
       var form = document.getElementById("bookForm");
       var tbody = document.getElementById("bookTable");
@@ -220,8 +172,12 @@
       var idInput = document.getElementById("bookId");
       var saveBtn = document.getElementById("saveBtn");
       var formTitle = document.getElementById("formTitle");
+      var bookCoverInput = document.getElementById("bookCover");
+      var paginationEl = document.getElementById("booksPagination");
       var bookModal = new bootstrap.Modal(document.getElementById("bookModal"));
-      var editingId = null; // null means a new book is being added
+      var editingId = null;
+      var currentPage = 1;
+      var currentBooks = [];
       var selectedBookIds = new Set();
 
       idInput.addEventListener("input", function () {
@@ -246,7 +202,6 @@
 
       function setEditMode(id) {
         editingId = id;
-
         if (id === null) {
           idInput.readOnly = false;
           saveBtn.textContent = "Save";
@@ -258,168 +213,123 @@
         }
       }
 
-      function loadBooks() {
-        var books = getBooks();
-        var searchTerm = bookSearch.value.trim().toLowerCase();
-        var visibleBooks = books.filter(function (book) {
-          return [book.id, book.name, book.author, book.Category, book.url]
-            .some(function (value) {
-              return String(value == null ? "" : value).toLowerCase().includes(searchTerm);
-            });
-        });
-        var existingIds = new Set(books.map(function (book) {
-          return String(book.id);
-        }));
-        selectedBookIds.forEach(function (id) {
-          if (!existingIds.has(id)) selectedBookIds.delete(id);
-        });
+      async function loadBooks(page) {
+        if (typeof page === "number") currentPage = page;
+        var searchTerm = bookSearch.value.trim();
+        tbody.innerHTML = '<tr><td colspan="9" class="text-muted">Loading books...</td></tr>';
 
-        if (visibleBooks.length === 0) {
-          var message = books.length === 0
-            ? "No books yet. Add your first book above."
-            : "No books match your search.";
-          tbody.innerHTML = '<tr><td colspan="9" class="text-muted">' + message + '</td></tr>';
-          updateBookSelectionControls(0);
-          return;
-        }
-
-        tbody.innerHTML = "";
-
-        for (var i = 0; i < visibleBooks.length; i++) {
-          var book = visibleBooks[i];
-
-          tbody.innerHTML +=
-            "<tr>" +
-              '<td><input type="checkbox" class="form-check-input book-selection" value="' + esc(book.id) + '" aria-label="Select ' + esc(book.name) + '"' +
-                (selectedBookIds.has(String(book.id)) ? " checked" : "") + "></td>" +
-              "<td>" + esc(book.id) + "</td>" +
-              "<td>" + esc(book.name) + "</td>" +
-              "<td>" + esc(book.author) + "</td>" +
-              "<td>" + esc(book.Category) + "</td>" +
-              "<td>" + esc(book.quantity) + "</td>" +
-              "<td>" + esc(book.year) + "</td>" +
-              "<td>" + (safeBookUrl(book.url) ? '<a href="' + esc(safeBookUrl(book.url)) + '" target="_blank" rel="noopener noreferrer">View details</a>' : "—") + "</td>" +
-              "<td>" +
-                '<div class="d-flex justify-content-center">' +
-                  '<button class="btn btn-primary me-2" data-action="edit" data-id="' + esc(book.id) + '">Edit</button>' +
-                  '<button class="btn btn-danger" data-action="delete" data-id="' + esc(book.id) + '">Delete</button>' +
-                "</div>" +
-              "</td>" +
-            "</tr>";
-        }
-
-        // Connect the Edit and Delete buttons for each book
-        var buttons = tbody.querySelectorAll("button[data-action]");
-
-        for (var i = 0; i < buttons.length; i++) {
-          buttons[i].addEventListener("click", handleBookAction);
-        }
-
-        var checkboxes = tbody.querySelectorAll("input.book-selection");
-        for (var i = 0; i < checkboxes.length; i++) {
-          checkboxes[i].addEventListener("change", function (event) {
-            if (event.target.checked) {
-              selectedBookIds.add(event.target.value);
-            } else {
-              selectedBookIds.delete(event.target.value);
-            }
-            updateBookSelectionControls(visibleBooks.length);
+        try {
+          var params = new URLSearchParams({
+            page: String(currentPage),
+            limit: "10",
+            search: searchTerm
           });
+          var data = await window.apiService.request("/books?" + params.toString());
+          var visibleBooks = data.books || [];
+          currentBooks = visibleBooks;
+
+          if (visibleBooks.length === 0) {
+            var message = searchTerm
+              ? "No books match your search."
+              : "No books yet. Add your first book above.";
+            tbody.innerHTML = '<tr><td colspan="9" class="text-muted">' + message + "</td></tr>";
+            updateBookSelectionControls(0);
+            window.apiService.renderPagination(paginationEl, data.pagination, loadBooks);
+            return;
+          }
+
+          tbody.innerHTML = visibleBooks.map(function (book) {
+            var coverHtml = book.coverImage
+              ? '<img src="' + esc(window.apiService.resolveAssetUrl(book.coverImage)) + '" alt="" class="me-2 rounded" style="width:24px;height:30px;object-fit:cover;">'
+              : "";
+            return (
+              "<tr>" +
+                '<td><input type="checkbox" class="form-check-input book-selection" value="' + esc(book.id) + '" aria-label="Select ' + esc(book.name) + '"' +
+                  (selectedBookIds.has(String(book.id)) ? " checked" : "") + "></td>" +
+                "<td>" + esc(book.id) + "</td>" +
+                "<td>" + coverHtml + esc(book.name) + "</td>" +
+                "<td>" + esc(book.author) + "</td>" +
+                "<td>" + esc(book.Category) + "</td>" +
+                "<td>" + esc(book.quantity) + "</td>" +
+                "<td>" + esc(book.year) + "</td>" +
+                "<td>" + (safeBookUrl(book.url) ? '<a href="' + esc(safeBookUrl(book.url)) + '" target="_blank" rel="noopener noreferrer">View details</a>' : "—") + "</td>" +
+                "<td>" +
+                  '<div class="d-flex justify-content-center">' +
+                    '<button class="btn btn-primary me-2" data-action="edit" data-id="' + esc(book.id) + '">Edit</button>' +
+                    '<button class="btn btn-danger" data-action="delete" data-id="' + esc(book.id) + '">Delete</button>' +
+                  "</div>" +
+                "</td>" +
+              "</tr>"
+            );
+          }).join("");
+
+          tbody.querySelectorAll("button[data-action]").forEach(function (btn) {
+            btn.addEventListener("click", handleBookAction);
+          });
+
+          tbody.querySelectorAll("input.book-selection").forEach(function (cb) {
+            cb.addEventListener("change", function (event) {
+              if (event.target.checked) selectedBookIds.add(event.target.value);
+              else selectedBookIds.delete(event.target.value);
+              updateBookSelectionControls(visibleBooks.length);
+            });
+          });
+
+          updateBookSelectionControls(visibleBooks.length);
+          window.apiService.renderPagination(paginationEl, data.pagination, loadBooks);
+        } catch (error) {
+          tbody.innerHTML = '<tr><td colspan="9" class="text-danger">Failed to load books.</td></tr>';
+          window.apiService.showToast(error.message || "Failed to load books.", "danger");
         }
-        updateBookSelectionControls(visibleBooks.length);
       }
 
-      bookSearch.addEventListener("input", loadBooks);
+      var searchTimer = null;
+      bookSearch.addEventListener("input", function () {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(function () {
+          loadBooks(1);
+        }, 250);
+      });
+
       document.getElementById("selectAllBooks").addEventListener("change", function (event) {
         var checkboxes = tbody.querySelectorAll("input.book-selection");
-        for (var i = 0; i < checkboxes.length; i++) {
-          checkboxes[i].checked = event.target.checked;
-          if (event.target.checked) {
-            selectedBookIds.add(checkboxes[i].value);
-          } else {
-            selectedBookIds.delete(checkboxes[i].value);
-          }
-        }
+        checkboxes.forEach(function (cb) {
+          cb.checked = event.target.checked;
+          if (event.target.checked) selectedBookIds.add(cb.value);
+          else selectedBookIds.delete(cb.value);
+        });
         updateBookSelectionControls(checkboxes.length);
       });
 
-      document.getElementById("deleteSelectedBooksBtn").addEventListener("click", function () {
-        var books = getBooks();
-        var selectedBooks = books.filter(function (book) {
-          return selectedBookIds.has(String(book.id));
-        });
-        if (selectedBooks.length === 0) {
-          alert("Select at least one book to delete.");
+      document.getElementById("deleteSelectedBooksBtn").addEventListener("click", async function () {
+        var ids = Array.from(selectedBookIds);
+        if (ids.length === 0) {
+          window.apiService.showToast("Select at least one book to delete.", "warning");
           return;
         }
-        if (!confirm("Delete " + selectedBooks.length + " selected book(s) and their issue, return, and report history? This cannot be undone.")) {
+        if (!confirm("Delete " + ids.length + " selected book(s) and their issue, return, and report history? This cannot be undone.")) {
           return;
         }
 
-        var selectedIds = new Set(selectedBooks.map(function (book) {
-          return String(book.id);
-        }));
-        var issuedBooks = getBooksFromStorage("issuedBooks");
-        var selectedIssues = issuedBooks.filter(function (issue) {
-          return selectedIds.has(String(issue.id));
-        });
-        saveBooks(books.filter(function (book) {
-          return !selectedIds.has(String(book.id));
-        }));
-        localStorage.setItem("issuedBooks", JSON.stringify(issuedBooks.filter(function (book) {
-          return !selectedIds.has(String(book.id));
-        })));
-        localStorage.setItem("returnbooks", JSON.stringify(getBooksFromStorage("returnbooks").filter(function (book) {
-          return !selectedIds.has(String(book.id));
-        })));
-        localStorage.setItem("reports", JSON.stringify(getBooksFromStorage("reports").filter(function (report) {
-          return !selectedIssues.some(function (issue) {
-            var sameBook = String(report.title || "") === String(issue.name || "");
-            var sameMember = report.memberId && issue.memberId
-              ? String(report.memberId) === String(issue.memberId)
-              : String(report.member || "") === String(issue.member || "");
-            return sameBook && sameMember;
+        try {
+          var res = await window.apiService.request("/books/bulk", {
+            method: "DELETE",
+            body: { ids: ids }
           });
-        })));
-        logActivity("book-delete-selected", "Deleted selected books: " + selectedBooks.map(function (book) {
-          return '"' + String(book.name || "") + '"';
-        }).join(", "));
-        selectedBookIds.clear();
-        loadBooks();
+          selectedBookIds.clear();
+          window.apiService.showToast(res.message || "Selected books deleted.", "success");
+          loadBooks(1);
+        } catch (error) {
+          window.apiService.showToast(error.message || "Bulk delete failed.", "danger");
+        }
       });
 
-      function getBooksFromStorage(key) {
-        var value;
-        try {
-          value = JSON.parse(localStorage.getItem(key));
-        } catch (error) {
-          value = [];
-        }
-        return Array.isArray(value) ? value : [];
-      }
-
-      function findBookIndex(books, id) {
-        for (var i = 0; i < books.length; i++) {
-          if (String(books[i].id) === String(id)) {
-            return i;
-          }
-        }
-
-        return -1;
-      }
-
-      function handleBookAction(event) {
+      async function handleBookAction(event) {
         var button = event.currentTarget;
         var id = button.dataset.id;
         var action = button.dataset.action;
-        var books = getBooks();
-        var bookIndex = findBookIndex(books, id);
-
-        if (bookIndex === -1) {
-          return;
-        }
-
-        var book = books[bookIndex];
+        var book = currentBooks.find(function (b) { return String(b.id) === String(id); });
+        if (!book) return;
 
         if (action === "edit") {
           idInput.value = book.id;
@@ -429,37 +339,27 @@
           document.getElementById("year").value = book.year;
           document.getElementById("quantity").value = book.quantity;
           document.getElementById("bookUrl").value = book.url || "";
+          if (bookCoverInput) bookCoverInput.value = "";
           setEditMode(String(book.id));
           bookModal.show();
         }
 
         if (action === "delete") {
-          if (!confirm("Are you sure you want to delete this book?")) {
-            return;
+          if (!confirm("Are you sure you want to delete this book?")) return;
+          try {
+            var res = await window.apiService.request("/books/" + encodeURIComponent(id), {
+              method: "DELETE"
+            });
+            selectedBookIds.delete(String(id));
+            window.apiService.showToast(res.message || "Book deleted.", "success");
+            loadBooks(currentPage);
+          } catch (error) {
+            window.apiService.showToast(error.message || "Delete failed.", "danger");
           }
-
-          var remainingBooks = [];
-
-          for (var i = 0; i < books.length; i++) {
-            if (String(books[i].id) !== String(id)) {
-              remainingBooks.push(books[i]);
-            }
-          }
-
-          saveBooks(remainingBooks);
-          logActivity("book-delete", 'Book deleted: "' + book.name + '"');
-
-          // if (editingId === String(id)) {
-          //   form.reset();
-          //   setEditMode(null);
-          // }
-
-          loadBooks();
         }
       }
 
-      // Add or update
-      form.addEventListener("submit", function (event) {
+      form.addEventListener("submit", async function (event) {
         event.preventDefault();
 
         var id = idInput.value.trim();
@@ -471,75 +371,75 @@
         var bookUrl = document.getElementById("bookUrl").value.trim();
 
         if (!/^\d{5}$/.test(id)) {
-          alert("Book ID must contain exactly 5 digits.");
+          window.apiService.showToast("Book ID must contain exactly 5 digits.", "warning");
           return;
         }
-
         if (!/^[A-Za-z ]+$/.test(name)) {
-          alert("Book name can contain letters and spaces only.");
+          window.apiService.showToast("Book name can contain letters and spaces only.", "warning");
           return;
         }
-
         if (!/^[A-Za-z ]+$/.test(author)) {
-          alert("Author name can contain letters and spaces only.");
+          window.apiService.showToast("Author name can contain letters and spaces only.", "warning");
           return;
         }
-
-        if (!name || !author || !Category || !year || !Number.isInteger(quantity) || quantity < 1 || quantity > 999) {
-          alert("Please fill all required fields correctly. Quantity must be a whole number between 1 and 999.");
+        if (!name || !author || !Category || !/^\d{4}$/.test(year) || !Number.isInteger(quantity) || quantity < 1 || quantity > 999) {
+          window.apiService.showToast("Please fill all required fields correctly. Quantity must be 1–999.", "warning");
           return;
         }
-
         if (bookUrl && !safeBookUrl(bookUrl)) {
-          alert("Book details URL must start with http:// or https://.");
+          window.apiService.showToast("Book details URL must start with http:// or https://.", "warning");
           return;
         }
 
-        var books = getBooks();
-        var bookIndex = findBookIndex(books, id);
-
-        if (editingId !== null) {
-          // Update existing book
-          if (bookIndex === -1) {
-            alert("Book not found.");
-            return;
-          }
-
-          books[bookIndex] = { id: id, name: name, author: author, Category: Category, year: year, quantity: quantity, url: bookUrl };
-          saveBooks(books);
-          logActivity("book-update", 'Book updated: "' + name + '"');
-          alert("Book updated successfully!");
-        } else {
-          // FIX: duplicate IDs are now rejected instead of silently overwriting
-          if (bookIndex !== -1) {
-            alert("This Book ID already exists. Use a unique ID, or click Edit on that book to change it.");
-            return;
-          }
-
-          books.push({ id: id, name: name, author: author, Category: Category, year: year, quantity: quantity, url: bookUrl });
-          saveBooks(books);
-          logActivity("book-add", 'Book added: "' + name + '" by ' + author);
-          alert("Book added successfully!");
+        var formData = new FormData();
+        if (editingId === null) formData.append("id", id);
+        formData.append("name", name);
+        formData.append("author", author);
+        formData.append("Category", Category);
+        formData.append("year", year);
+        formData.append("quantity", String(quantity));
+        formData.append("url", bookUrl);
+        if (bookCoverInput && bookCoverInput.files && bookCoverInput.files[0]) {
+          formData.append("cover", bookCoverInput.files[0]);
         }
 
-        form.reset();
-        setEditMode(null);
-        loadBooks();
-        bookModal.hide();
+        window.apiService.setButtonLoading(saveBtn, true, editingId ? "Updating..." : "Saving...");
+        try {
+          var res;
+          if (editingId !== null) {
+            res = await window.apiService.request("/books/" + encodeURIComponent(editingId), {
+              method: "PUT",
+              body: formData
+            });
+          } else {
+            res = await window.apiService.request("/books", {
+              method: "POST",
+              body: formData
+            });
+          }
+
+          window.apiService.showToast(res.message || "Saved successfully!", "success");
+          form.reset();
+          setEditMode(null);
+          bookModal.hide();
+          loadBooks(currentPage);
+        } catch (error) {
+          window.apiService.showToast(error.message || "Could not save book.", "danger");
+        } finally {
+          window.apiService.setButtonLoading(saveBtn, false);
+          saveBtn.textContent = editingId !== null ? "Update" : "Save";
+        }
       });
 
-      // Cancel button (reset) also leaves edit mode
       form.addEventListener("reset", function () {
         setEditMode(null);
       });
 
-      // Clear the form after the modal closes, including when dismissed with Escape or the close button.
       document.getElementById("bookModal").addEventListener("hidden.bs.modal", function () {
         form.reset();
         setEditMode(null);
       });
 
-      // "Add New Book" opens a fresh form in the modal.
       document.getElementById("addBookBtn").addEventListener("click", function (event) {
         event.preventDefault();
         form.reset();
@@ -548,15 +448,7 @@
         idInput.focus();
       });
 
-      // Logout clears session
-      document.getElementById("logoutBtn").addEventListener("click", function () {
-        localStorage.removeItem("userEmail");
-        localStorage.removeItem("userPassword");
-        localStorage.removeItem("userRole");
-      });
-
-      loadBooks();
-      form.reset();
+      loadBooks(1);
     });
   </script>
 
