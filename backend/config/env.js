@@ -18,7 +18,7 @@ const configuredCorsOrigins = (process.env.CORS_ORIGIN || "")
 const env = {
   port: Number(process.env.PORT) || 5000,
   nodeEnv: process.env.NODE_ENV || "development",
-  mongodbUri: process.env.MONGODB_URI || "mongodb+srv://santhoshrvs26_db_user:Santhosh8380@cluster0.yqwjwrh.mongodb.net/",
+  mongodbUri: process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/digital_library",
   jwtSecret: process.env.JWT_SECRET || "dev_fallback_secret_change_me",
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || "1d",
   corsOrigins: [...new Set([...defaultCorsOrigins, ...configuredCorsOrigins])],
